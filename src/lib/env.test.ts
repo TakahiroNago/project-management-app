@@ -142,3 +142,34 @@ describe("assertServerEnv", () => {
     expect(() => assertServerEnv(productionEnv)).not.toThrow();
   });
 });
+
+describe("メールの送信先の設定", () => {
+  const mailPort = { MAILPORT_API_KEY: "mp_live_key", MAILPORT_ENDPOINT: "https://mailport.example/api" };
+
+  it("本番は MailPort だけ（Resend なし）でも問題なし", () => {
+    expect(validateServerEnv({ ...productionEnv, RESEND_API_KEY: undefined, ...mailPort })).toEqual([]);
+  });
+
+  it("本番は MailPort と Resend の両方を設定してもよい", () => {
+    expect(validateServerEnv({ ...productionEnv, ...mailPort })).toEqual([]);
+  });
+
+  it.each([
+    ["MAILPORT_ENDPOINT", { MAILPORT_API_KEY: "mp_live_key" }],
+    ["MAILPORT_API_KEY", { MAILPORT_ENDPOINT: "https://mailport.example/api" }],
+    ["MAILPORT_ENDPOINT", { ...mailPort, MAILPORT_ENDPOINT: "http://mailport.example/api" }],
+    ["MAILPORT_ENDPOINT", { ...mailPort, MAILPORT_ENDPOINT: "mailport.example/api" }],
+  ])("本番で %s が不足・誤設定ならエラーにする（Resend があっても）", (name, override) => {
+    expect(validateServerEnv({ ...productionEnv, ...override }).join("\n")).toContain(name);
+  });
+
+  it("Preview で MailPort を設定したら MAIL_FROM も必要", () => {
+    expect(validateServerEnv({ ...previewEnv, ...mailPort }).join("\n")).toContain("MAIL_FROM");
+    expect(validateServerEnv({ ...previewEnv, ...mailPort, MAIL_FROM: "ProjectFlow <no-reply@example.com>" })).toEqual([]);
+  });
+
+  it("エラーメッセージに API キーの値を含めない", () => {
+    const errors = validateServerEnv({ ...productionEnv, MAILPORT_API_KEY: "mp_live_secret_value" }).join("\n");
+    expect(errors).not.toContain("mp_live_secret_value");
+  });
+});

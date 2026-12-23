@@ -170,7 +170,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 - `VERCEL_PROJECT_PRODUCTION_URL` は、プロジェクトの独自ドメインのうち**最も短いもの**になる。このプロジェクトに `projectflow.art-full-stack.com` より短い独自ドメインを追加すると、Production のビルドが失敗するようになるので、追加しない（別のドメインで公開する場合は、`BETTER_AUTH_URL` とこの検査を見直す）
 - `BETTER_AUTH_URL` を変更した後は、再デプロイするまで反映されない
 
-## 4. Resend（メール）
+## 4. メール（Resend / MailPort）
 
 1. Resend に送信用ドメイン `mail.art-full-stack.com` を追加し、表示される DNS レコード（SPF・DKIM。MX を含む場合あり）を DNS に登録して認証する。DMARC レコードの追加も推奨
 2. API キーを **Production 用と Preview 用で別々に**作成する。権限は「Sending access」、対象ドメインは `mail.art-full-stack.com` に限定する
@@ -190,7 +190,18 @@ Resolve-DnsName send.mail.art-full-stack.com -Type MX -Server 8.8.8.8
 
 - Preview では、`PREVIEW_MAIL_ALLOWED_RECIPIENTS`（カンマ区切りのメールアドレス。完全一致）に含まれる宛先にだけ送信する。**未設定なら誰にも送信しない**
 - 許可されない宛先の場合は送信せず、宛先も URL もログに出さない
-- Preview にメールの設定（`RESEND_API_KEY`）が無い場合も、送信しない
+- Preview にメールの設定（`MAILPORT_API_KEY` と `MAILPORT_ENDPOINT`、または `RESEND_API_KEY`）が無い場合も、送信しない
+
+### MailPort での送信
+
+`MAILPORT_API_KEY` と `MAILPORT_ENDPOINT` の両方を設定すると、MailPort の API（`POST {MAILPORT_ENDPOINT}/v1/emails`）で送信する。MailPort での送信に失敗したとき（エラーの応答、通信の失敗、10 秒以内に応答がない）は、`RESEND_API_KEY` があれば Resend で送信する。MailPort を設定しなければ、これまでどおり Resend だけで送信する。
+
+1. MailPort の管理画面で、送信元のドメイン `mail.art-full-stack.com` を登録し、所有権と DKIM の確認を済ませる。本番用のキー（`mp_live_`）は、確認が済んだドメインからしか送信できない（未確認なら `403`）。DKIM の DNS レコードは Resend のものとは別に追加する
+2. API キーを **Production 用と Preview 用で別々に**作成する。権限は送信（`sending_access`）だけにする。Preview にテスト用のキー（`mp_test_`）を使うと、受け付けるだけで実際には配送しない
+3. `MAILPORT_ENDPOINT` は API のベース URL（`https://<MailPort のホスト>/api`）。`https` 以外は、起動時の検証でエラーになる
+4. 設定の後、本番で実際に再設定メールを受信できることを確認する（9 章）。MailPort で失敗して Resend で届いた場合は、Vercel のログに `[mail] MailPort returned ...` または `[mail] Request to MailPort failed: ...` が残る
+
+片方だけを設定した場合（`MAILPORT_API_KEY` だけ、`MAILPORT_ENDPOINT` だけ）は、起動時の検証でエラーになる。
 
 ## 5. Vercel
 
@@ -228,8 +239,10 @@ Resolve-DnsName send.mail.art-full-stack.com -Type MX -Server 8.8.8.8
 | `PRODUCTION_DB_ENDPOINT_ID` | 本番ブランチのエンドポイント ID | 同じ値（本番 DB を検出するため） | — |
 | `BETTER_AUTH_SECRET` | 本番用に生成した値 | Preview 用に生成した**別の値** | ✅ |
 | `BETTER_AUTH_URL` | `https://projectflow.art-full-stack.com` | **設定しない** | — |
-| `RESEND_API_KEY` | 本番用のキー | Preview 用のキー（任意） | ✅ |
-| `MAIL_FROM` | `ProjectFlow <no-reply@mail.art-full-stack.com>` | 同じ（`RESEND_API_KEY` を設定する場合は必須） | — |
+| `MAILPORT_API_KEY` | 本番用のキー（`mp_live_`） | Preview 用のキー（任意） | ✅ |
+| `MAILPORT_ENDPOINT` | MailPort の API のベース URL（`MAILPORT_API_KEY` を設定する場合は必須） | 同じ | — |
+| `RESEND_API_KEY` | 本番用のキー（MailPort を設定しない場合は必須。設定する場合は予備） | Preview 用のキー（任意） | ✅ |
+| `MAIL_FROM` | `ProjectFlow <no-reply@mail.art-full-stack.com>` | 同じ（`MAILPORT_API_KEY` か `RESEND_API_KEY` を設定する場合は必須） | — |
 | `PREVIEW_MAIL_ALLOWED_RECIPIENTS` | 設定しない | 開発者のメールアドレス（任意） | — |
 | `CRON_SECRET` | 本番用に生成した値（32 文字以上） | 設定しない（Preview でデモを使う場合のみ、別の値） | ✅ |
 
