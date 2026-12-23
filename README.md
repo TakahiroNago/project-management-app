@@ -34,7 +34,7 @@
 | ドラッグ＆ドロップ | dnd-kit（core / sortable） |
 | テスト | Vitest（単体・統合）、Playwright（E2E） |
 | CI / マイグレーション | GitHub Actions |
-| 本番環境 | Vercel（デモの削除は Vercel Cron）、Neon（PostgreSQL）、Resend（メール） |
+| 本番環境 | Vercel（デモの削除は Vercel Cron）、Neon（PostgreSQL）、MailPort / Resend（メール） |
 | バックアップ | GitHub Actions、`pg_dump` / `pg_restore`、GnuPG（暗号化）、Cloudflare R2（保管） |
 
 バージョンはすべて `package.json` で固定しています。選定理由（Auth.js から Better Auth への変更など）は [docs/design.md](docs/design.md) を参照してください。
@@ -95,7 +95,9 @@ npm run dev            # http://localhost:3000
 | `TEST_DATABASE_URL` | 統合テスト・E2E 用 DB（テスト実行時にデータが削除されます。`DATABASE_URL` と同じ値は不可） |
 | `BETTER_AUTH_SECRET` | セッション署名用の秘密鍵（32 文字以上） |
 | `BETTER_AUTH_URL` | アプリの URL（ローカルは `http://localhost:3000`）。本番は本番ドメインと完全に一致させる（一致しないとビルドが失敗する）。Preview では設定しない |
-| `RESEND_API_KEY` / `MAIL_FROM` | パスワード再設定メールの送信（本番では必須） |
+| `MAILPORT_API_KEY` / `MAILPORT_ENDPOINT` | パスワード再設定メールを MailPort で送信する（2 つとも設定する） |
+| `RESEND_API_KEY` | MailPort が未設定のとき、または MailPort での送信に失敗したときに Resend で送信する |
+| `MAIL_FROM` | 送信元（本番では必須。本番では MailPort か Resend のどちらかも必須） |
 | `CRON_SECRET` | 期限切れのデモを削除する定期処理の認証（32 文字以上）。Vercel 上では未設定だとデモを開始できない。ローカルでは不要 |
 
 本番・Preview の環境変数（`PRODUCTION_DB_ENDPOINT_ID`、`PREVIEW_MAIL_ALLOWED_RECIPIENTS` を含む）と設定手順は [docs/deployment.md](docs/deployment.md) を参照してください。

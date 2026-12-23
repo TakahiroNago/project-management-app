@@ -79,6 +79,23 @@ function isHttpsOrigin(value: string): boolean {
 }
 
 /**
+ * MailPort の設定（MAILPORT_API_KEY と MAILPORT_ENDPOINT）を検査する。どちらも未設定なら問題なし。
+ * 片方だけでは MailPort を使わずに Resend へ回るため、設定の漏れに気づけるようエラーにする。
+ */
+function checkMailPort(env: Env): string[] {
+  if (!env.MAILPORT_API_KEY && !env.MAILPORT_ENDPOINT) return [];
+  if (!env.MAILPORT_API_KEY || !env.MAILPORT_ENDPOINT) {
+    return ["MAILPORT_API_KEY and MAILPORT_ENDPOINT must be set together."];
+  }
+  try {
+    if (new URL(env.MAILPORT_ENDPOINT).protocol === "https:") return [];
+  } catch {
+    // 下のエラーにまとめる
+  }
+  return ["MAILPORT_ENDPOINT must be the https base URL of the MailPort API (for example https://mailport.example/api)."];
+}
+
+/**
  * Vercel の Production / Preview で必要な環境変数を検証し、問題点の一覧を返す（空なら問題なし）。
  * local（開発・テスト・CI）では、本番ビルドがリモートの DB を使っていないかだけを検証する。
  * メッセージには変数名だけを含め、値は出さない。
@@ -95,6 +112,8 @@ export function validateServerEnv(env: Env = process.env): string[] {
   if (env.DISABLE_AUTH_RATE_LIMIT === "true") {
     errors.push("DISABLE_AUTH_RATE_LIMIT must not be set on Vercel deployments.");
   }
+  errors.push(...checkMailPort(env));
+  const hasMailProvider = Boolean(env.MAILPORT_API_KEY || env.RESEND_API_KEY);
 
   if (deployment === "production") {
     if (!env.BETTER_AUTH_URL || !isHttpsOrigin(env.BETTER_AUTH_URL)) {
@@ -111,7 +130,9 @@ export function validateServerEnv(env: Env = process.env): string[] {
         "BETTER_AUTH_URL must match the production domain of the Vercel project (VERCEL_PROJECT_PRODUCTION_URL).",
       );
     }
-    if (!env.RESEND_API_KEY) errors.push("RESEND_API_KEY must be set.");
+    if (!hasMailProvider) {
+      errors.push("A mail provider must be set: MAILPORT_API_KEY with MAILPORT_ENDPOINT, or RESEND_API_KEY.");
+    }
     if (!env.MAIL_FROM) errors.push("MAIL_FROM must be set.");
   }
 
@@ -123,7 +144,9 @@ export function validateServerEnv(env: Env = process.env): string[] {
     if (!env.VERCEL_URL) {
       errors.push("VERCEL_URL is missing. Enable 'Automatically expose System Environment Variables' in Vercel.");
     }
-    if (env.RESEND_API_KEY && !env.MAIL_FROM) errors.push("MAIL_FROM must be set when RESEND_API_KEY is set.");
+    if (hasMailProvider && !env.MAIL_FROM) {
+      errors.push("MAIL_FROM must be set when a mail provider (MAILPORT_API_KEY or RESEND_API_KEY) is set.");
+    }
   }
 
   return errors;

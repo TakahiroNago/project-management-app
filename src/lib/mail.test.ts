@@ -133,3 +133,118 @@ describe("sendPasswordResetEmail", () => {
     expect(logs()).not.toContain("SECRET_TOKEN_123");
   });
 });
+
+describe("sendPasswordResetEmail（MailPort）", () => {
+  const mailPortEnv = {
+    NODE_ENV: "production",
+    MAILPORT_API_KEY: "mp_live_test",
+    MAILPORT_ENDPOINT: "https://mailport.example/api/",
+    RESEND_API_KEY: "",
+    MAIL_FROM: "ProjectFlow <noreply@example.com>",
+  };
+
+  function stubFetch(response: Response | Error) {
+    const fetchMock = vi.fn(async () => {
+      if (response instanceof Error) throw response;
+      return response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  const accepted = () => Response.json({ id: "msg_01", status: "queued" }, { status: 202 });
+  const rejected = () =>
+    Response.json(
+      { error: { type: "validation_error", message: "Invalid.", errors: { to: ["user@example.com is invalid."] } } },
+      { status: 422 },
+    );
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("MailPort の API に送信し、Resend は使わず、URL をログに出さない", async () => {
+    const logs = capturedLogs();
+    const fetchMock = stubFetch(accepted());
+    const { sendPasswordResetEmail } = await loadMail({ ...mailPortEnv, RESEND_API_KEY: "re_test" });
+
+    expect(await sendPasswordResetEmail(mail)).toBe(true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [requestUrl, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(requestUrl).toBe("https://mailport.example/api/v1/emails");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer mp_live_test");
+    expect(JSON.parse(String(init.body))).toEqual({
+      from: "ProjectFlow <noreply@example.com>",
+      to: ["user@example.com"],
+      subject: expect.stringContaining("パスワード再設定"),
+      text: expect.stringContaining(RESET_URL),
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(logs()).not.toContain("SECRET_TOKEN_123");
+  });
+
+  it.each([
+    ["MailPort がエラーを返した場合", rejected],
+    ["MailPort との通信で例外が発生した場合", () => new Error(`connect failed ${RESET_URL}`)],
+    ["MailPort の応答に id が無い場合", () => Response.json({ status: "queued" }, { status: 202 })],
+  ])("%s は Resend で送信する", async (_, response) => {
+    const logs = capturedLogs();
+    stubFetch(response());
+    send.mockResolvedValue({ data: { id: "1" }, error: null });
+    const { sendPasswordResetEmail } = await loadMail({ ...mailPortEnv, RESEND_API_KEY: "re_test" });
+
+    expect(await sendPasswordResetEmail(mail)).toBe(true);
+
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: "user@example.com", text: expect.stringContaining(RESET_URL) }));
+    expect(logs()).not.toContain("SECRET_TOKEN_123");
+    expect(logs()).not.toContain("user@example.com");
+  });
+
+  it("MailPort のエラーは HTTP ステータスと種類だけを記録する", async () => {
+    const logs = capturedLogs();
+    stubFetch(rejected());
+    const { sendPasswordResetEmail } = await loadMail(mailPortEnv);
+
+    expect(await sendPasswordResetEmail(mail)).toBe(false);
+
+    expect(logs()).toContain("MailPort returned 422 (validation_error)");
+    expect(logs()).toContain("Failed to send");
+    expect(logs()).not.toContain("user@example.com");
+    expect(logs()).not.toContain("SECRET_TOKEN_123");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("MailPort も Resend も失敗したら false を返す", async () => {
+    stubFetch(rejected());
+    send.mockResolvedValue({ data: null, error: { name: "validation_error", message: "Invalid from" } });
+    const logs = capturedLogs();
+    const { sendPasswordResetEmail } = await loadMail({ ...mailPortEnv, RESEND_API_KEY: "re_test" });
+
+    expect(await sendPasswordResetEmail(mail)).toBe(false);
+    expect(logs()).toContain("Failed to send");
+  });
+
+  it("MAILPORT_ENDPOINT が無ければ MailPort を使わない", async () => {
+    const fetchMock = stubFetch(accepted());
+    send.mockResolvedValue({ data: { id: "1" }, error: null });
+    const { sendPasswordResetEmail } = await loadMail({ ...mailPortEnv, MAILPORT_ENDPOINT: "", RESEND_API_KEY: "re_test" });
+
+    expect(await sendPasswordResetEmail(mail)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalled();
+  });
+
+  it("Preview では許可リストにない宛先へ MailPort でも送信しない", async () => {
+    const fetchMock = stubFetch(accepted());
+    const { sendPasswordResetEmail } = await loadMail({
+      ...mailPortEnv,
+      VERCEL_ENV: "preview",
+      PREVIEW_MAIL_ALLOWED_RECIPIENTS: "someone-else@example.com",
+    });
+
+    expect(await sendPasswordResetEmail(mail)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

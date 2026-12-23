@@ -151,7 +151,7 @@ flowchart LR
 | ページの認証 | `proxy.ts` は Cookie の有無で `/login` へ誘導するだけ（楽観的チェック）。**実際の検証は `(app)/layout.tsx` と各ページの `requireUser()` が DB で行う** |
 | Action の認証・認可 | すべての Action で `requireActionUser()` → Zod → サービス内の `authorizeProject()` |
 | パスワード再設定 | トークン有効期限 30 分、使い捨て（使用時に削除）、**再設定時に全セッションを無効化**（`revokeSessionsOnPasswordReset: true`） |
-| 再設定メール | 本番は Resend。開発は `RESEND_API_KEY` 未設定時のみコンソールに URL を出力。**本番では URL・トークンをログに出さない**。送信は `after()` でレスポンス後に実行し、送信失敗はログのみ（利用者には常に同じ応答を返し、登録有無を推測させない） |
+| 再設定メール | 本番は MailPort（未設定または送信の失敗時は Resend）。開発は送信先が未設定のときのみコンソールに URL を出力。**本番では URL・トークンをログに出さない**。送信は `after()` でレスポンス後に実行し、送信失敗はログのみ（利用者には常に同じ応答を返し、登録有無を推測させない） |
 | パスワード変更 | 現在のパスワードを確認し、他端末のセッションを無効化（`revokeOtherSessions`） |
 | レート制限 | Better Auth のレート制限を DB 保存で有効化（Vercel の Production / Preview では常に有効で、`DISABLE_AUTH_RATE_LIMIT` は起動時に拒否。ローカルは `next start` のときのみ）。ログイン 10 回/分、登録 5 回/分、再設定メール 3 回/5 分 など（`AUTH_RATE_LIMIT_RULES`）。IP アドレス単位で、IP は `X-Forwarded-For` から取得するため、**この値をプラットフォームが上書きする環境（Vercel 等）で動かすことが前提** |
 | CSRF | Server Actions は Next.js の Origin 検証。`/api/auth/*` は Better Auth の Origin 検証（テスト環境でも有効にするため `disableOriginCheck: false` を明示） |
